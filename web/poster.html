@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join the queue</title>
+<style>body{font-family:system-ui,sans-serif;text-align:center;padding:40px;color:#0E3B43;background:#E6EFEE}
+h1{font-size:40px;margin:0 0 8px}p{font-size:20px}#qr{display:inline-block;background:#fff;padding:16px;border-radius:12px}</style></head>
+<body><h1>Scan to join the queue</h1><p>Wait at home. We will tell you when to leave.</p>
+<div id="qr"></div><p id="url"></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+  const link = location.origin + '/';
+  document.getElementById('url').textContent = link;
+  try { new QRCode(document.getElementById('qr'), {text: link, width: 280, height: 280}); }
+  catch (e) { document.getElementById('qr').textContent = 'Needs internet to draw the QR code.'; }
+</script></body></html>
