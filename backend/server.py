@@ -1,7 +1,8 @@
 """QueueSense backend: queue, ML prediction, API, and serves web/. Standard library only.
 Run from the project folder:  python backend/server.py
 """
-import json, re, time, threading, datetime, os, sys, mimetypes
+import json, re, time, threading, datetime, os, sys, mimetypes, base64
+import urllib.request, urllib.parse, urllib.error
 from types import SimpleNamespace
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
@@ -9,7 +10,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WEB = os.path.join(ROOT, "web")
 sys.path.insert(0, ROOT)
-from agent.agent import chat as agent_chat
+from agent.agent import chat as agent_chat, say
+
+def _load_env():
+    """Read secrets from a .env file (local use). On Render, set them in the dashboard instead."""
+    p = os.path.join(ROOT, ".env")
+    if os.path.isfile(p):
+        for line in open(p, encoding="utf-8"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+_load_env()
 FEATURES = ["hour", "weekday", "queue_length", "counters",
             "priority_share", "recent_service_time"]
 
@@ -35,11 +47,12 @@ TOKENS = []          # dicts
 SERVED_TIMES = []    # timestamps of Next taps
 COUNTER = [100]
 
-def new_token(name, priority=False, travel=20, walkin=False):
+def new_token(_name=None, priority=False, travel=20, walkin=False, phone=None, channel=None, lang="en"):
+    """No names are stored. The phone number (optional) lives only in memory while the person waits."""
     COUNTER[0] += 1
-    t = {"token": f"A{COUNTER[0]}", "name": name or "Guest", "priority": priority,
-         "travel": travel, "status": "waiting", "joined": time.time(),
-         "walkin": walkin, "alerted": False}
+    t = {"token": f"A{COUNTER[0]}", "priority": priority, "travel": travel, "status": "waiting",
+         "joined": time.time(), "walkin": walkin, "alerted": False,
+         "phone": phone, "channel": channel, "lang": lang, "sms_leave": False, "sms_next": False}
     TOKENS.append(t)
     return t
 
@@ -86,17 +99,83 @@ def find(token):
         if t["token"].upper() == (token or "").upper():
             return t
 
-TOOLS = SimpleNamespace(find=find, new_token=new_token, info=info, VENUE=VENUE)
+# ---------- Privacy + alerts (SMS / WhatsApp) ----------
+OUTBOX, OLOCK = [], threading.Lock()   # recent messages for the staff screen (numbers masked)
+
+def clean_phone(raw):
+    d = re.sub(r"[^\d+]", "", str(raw or ""))
+    if d.startswith("+"): digits = d[1:]
+    else:
+        digits = d.lstrip("0")
+        if len(digits) == 10: digits = "91" + digits      # assume India for 10-digit numbers
+    if not digits.isdigit() or not 10 <= len(digits) <= 15: return None
+    return "+" + digits
+
+def release(t):
+    """Forget the phone number as soon as the person is served, cancels, is a no-show or expires."""
+    t["phone"] = None; t["channel"] = None; t["ended"] = time.time()
+
+def _send(channel, phone, text):
+    sid, auth = os.environ.get("TWILIO_ACCOUNT_SID"), os.environ.get("TWILIO_AUTH_TOKEN")
+    frm = os.environ.get("TWILIO_WHATSAPP_FROM" if channel == "whatsapp" else "TWILIO_SMS_FROM")
+    if not (sid and auth and frm): return "simulated (Twilio keys not set)"
+    to = ("whatsapp:" if channel == "whatsapp" else "") + phone
+    if channel == "whatsapp" and not frm.startswith("whatsapp:"): frm = "whatsapp:" + frm
+    base = os.environ.get("TWILIO_API_BASE", "https://api.twilio.com")
+    req = urllib.request.Request(f"{base}/2010-04-01/Accounts/{sid}/Messages.json",
+        data=urllib.parse.urlencode({"To": to, "From": frm, "Body": text}).encode())
+    req.add_header("Authorization", "Basic " + base64.b64encode(f"{sid}:{auth}".encode()).decode())
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r: return f"sent (HTTP {r.status})"
+    except urllib.error.HTTPError as e:
+        return f"failed (HTTP {e.code}): " + re.sub(r"\+?\d{8,}", "[number]", e.read().decode("utf-8", "ignore"))[:140]
+    except Exception as e:
+        return "failed: " + re.sub(r"\+?\d{8,}", "[number]", str(e))[:100]
+
+def _deliver(channel, phone, text):
+    status = _send(channel, phone, text)
+    with OLOCK:
+        OUTBOX.append({"time": datetime.datetime.now().strftime("%H:%M:%S"), "channel": channel,
+                       "to": "••••" + phone[-2:], "text": text, "status": status})
+        del OUTBOX[:-20]
+
+def notify(tok, key, **kw):
+    """Queue one message in the person's own language. Never blocks the server."""
+    if not tok.get("phone"): return
+    threading.Thread(target=_deliver, args=(tok["channel"], tok["phone"], say(key, tok["lang"], **kw)), daemon=True).start()
+
+def alert_loop():
+    """Runs in the background: sends 'Leave now' even if the person closed the page."""
+    while True:
+        time.sleep(float(os.environ.get("QS_LOOP_SECONDS", "10")))
+        try:
+            with LOCK:
+                now = time.time()
+                for t in list(TOKENS):
+                    if t["status"] != "waiting":
+                        t["phone"] = None; t.setdefault("ended", now)
+                        if now - t["ended"] > 3600: TOKENS.remove(t)       # forget finished tokens after an hour
+                        continue
+                    if now - t["joined"] > 12 * 3600:
+                        t["status"] = "expired"; release(t); continue
+                    if not t.get("phone"): continue
+                    i = info(t)
+                    if i["leave_now"] and not t["sms_leave"]:
+                        t["sms_leave"] = True; notify(t, "leave", w=i["wait"], tr=i["travel"])
+                    elif i["ahead"] == 0 and not t["sms_next"] and not t["sms_leave"]:
+                        t["sms_next"] = True; notify(t, "next")
+        except Exception as e:
+            print("alert loop error:", type(e).__name__)
+
+TOOLS = SimpleNamespace(find=find, new_token=new_token, info=info, VENUE=VENUE,
+                        clean_phone=clean_phone, release=release, notify=notify)
 
 # ---------- HTTP ----------
 def snapshot():
-    w = waiting()
     rows = []
-    for t in w:
-        i = info(t); rows.append({**t, "ahead": i["ahead"], "wait": i["wait"]})
-    done = [t for t in TOKENS if t["status"] != "waiting"][-6:]
-    return {"venue": VENUE, "waiting": rows, "recent": done, "model": MODEL_NAME,
-            "service": round(recent_service(), 1)}
+    for t in waiting():
+        i = info(t); rows.append({"token": t["token"], "priority": t["priority"], "ahead": i["ahead"], "wait": i["wait"]})
+    return {"venue": VENUE, "waiting": rows, "model": MODEL_NAME, "service": round(recent_service(), 1)}
 
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -117,10 +196,13 @@ class H(BaseHTTPRequestHandler):
             return
         with LOCK:
             if path == "/api/state": self.send(snapshot())
+            elif path == "/api/outbox":
+                with OLOCK: self.send(list(OUTBOX))
             elif path == "/api/mystatus":
                 tok = find(dict(p.split("=") for p in q.split("&") if "=" in p).get("token"))
                 if not tok: self.send({"error": "no token"}, 404); return
                 i = info(tok); i["notice"] = VENUE["notice"]; i["venue_status"] = VENUE["status"]
+                i["alert_to"] = ("••••" + tok["phone"][-4:] + " (" + tok["channel"] + ")") if tok.get("phone") else ""
                 if i.get("leave_now") and not tok["alerted"]:
                     tok["alerted"] = True; i["alert_now"] = True
                 self.send(i)
@@ -134,13 +216,13 @@ class H(BaseHTTPRequestHandler):
             if p == "/api/chat": self.send(agent_chat(body, TOOLS))
             elif p == "/api/next":
                 w = waiting()
-                if w: w[0]["status"] = "served"; SERVED_TIMES.append(time.time())
+                if w: w[0]["status"] = "served"; release(w[0]); SERVED_TIMES.append(time.time())
                 self.send(snapshot())
             elif p == "/api/walkin":
                 new_token(body.get("name") or "Walk-in", bool(body.get("priority")), 0, True); self.send(snapshot())
             elif p == "/api/noshow":
                 t = find(body.get("token"))
-                if t: t["status"] = "no-show"
+                if t: t["status"] = "no-show"; release(t)
                 self.send(snapshot())
             elif p == "/api/venue":
                 for k in ("status", "notice"):
@@ -178,4 +260,5 @@ if __name__ == "__main__":
             import webbrowser; webbrowser.open(url)
         except Exception:
             pass
+    threading.Thread(target=alert_loop, daemon=True).start()
     server.serve_forever()

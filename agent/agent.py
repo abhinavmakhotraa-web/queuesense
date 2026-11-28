@@ -51,6 +51,8 @@ R = {
              "hi": "मैं चिकित्सा सलाह नहीं दे सकता। कृपया क्लिनिक स्टाफ से पूछें।", "ta": "என்னால் மருத்துவ ஆலோசனை தர இயலாது. தயவுசெய்து ஊழியர்களிடம் கேளுங்கள்."},
  "closed": {"en": "The venue is {s} right now, so joining is not possible.", "hinglish": "Venue abhi {s} hai, isliye join nahi ho sakta.",
             "hi": "वेन्यू अभी {s} है, इसलिए जुड़ना संभव नहीं।", "ta": "இடம் இப்போது {s}. சேர முடியாது."},
+ "badphone": {"en": "Please enter a valid mobile number (10 digits, or with country code).", "hinglish": "Kripya sahi mobile number likhiye (10 digit).",
+              "hi": "कृपया सही मोबाइल नंबर लिखिए (10 अंक)।", "ta": "சரியான மொபைல் எண்ணை எழுதுங்கள் (10 இலக்கம்)."},
  "unknown": {"en": "Sorry, I didn't get that. Try 'join queue', 'how long is my wait?' or 'cancel'.",
              "hinglish": "Maaf kijiye, samajh nahi aaya. 'join queue', 'mera number kab aayega' ya 'cancel' likhiye.",
              "hi": "क्षमा करें, समझ नहीं आया। 'join queue', 'मेरा नंबर कब आएगा' या 'cancel' लिखिए।",
@@ -65,6 +67,8 @@ def chat(body, T):
     if lang == "en" and body.get("lang") in ("hi", "ta", "hinglish") and intent(msg) in ("yes", "no"):
         lang = body["lang"]
     it = intent(msg)
+    if it == "join" and body.get("alert_lang") in ("en", "hi", "ta", "hinglish"):
+        lang = body["alert_lang"]          # person's chosen language for replies and alerts
     steps = [f"Language detected: {lang}", f"Intent found: {it}"]
     tok = T.find(token) if token else None
     out = {"lang": lang, "steps": steps, "token": token}
@@ -78,9 +82,16 @@ def chat(body, T):
         elif tok and tok["status"] == "waiting":
             i = T.info(tok); out["reply"] = say("status", lang, t=i["token"], a=i["ahead"], w=i["wait"])
         else:
-            tok = T.new_token(body.get("name"), bool(body.get("priority")), int(body.get("travel") or 20))
+            channel = body.get("channel") if body.get("channel") in ("sms", "whatsapp") else None
+            phone = T.clean_phone(body.get("phone")) if channel and body.get("consent") else None
+            if channel and body.get("consent") and not phone:
+                out["reply"] = say("badphone", lang); return out
+            tok = T.new_token(None, bool(body.get("priority")), int(body.get("travel") or 20), False, phone, channel if phone else None, lang)
             steps.append(f"Tool called: join_queue -> {tok['token']}")
             i = T.info(tok); steps.append(f"Tool called: predict_wait(queue_length={i['ahead']}) -> {i['wait']} min")
+            if phone:
+                T.notify(tok, "joined", t=i["token"], a=i["ahead"], w=i["wait"])
+                steps.append(f"Tool called: send_alert -> {channel} confirmation queued")
             out["token"] = tok["token"]
             out["reply"] = say("joined", lang, t=i["token"], a=i["ahead"], w=i["wait"])
     elif it == "status":
@@ -95,7 +106,7 @@ def chat(body, T):
         else: out["reply"] = say("confirm", lang, t=tok["token"]); out["awaiting"] = "cancel"
     elif it in ("yes", "no") and body.get("awaiting") == "cancel" and tok:
         if it == "yes":
-            tok["status"] = "cancelled"; steps.append("Tool called: cancel_token")
+            tok["status"] = "cancelled"; T.release(tok); steps.append("Tool called: cancel_token")
             out["reply"] = say("cancelled", lang, t=tok["token"])
         else: out["reply"] = say("kept", lang)
     else:

@@ -22,7 +22,7 @@ body[data-state="leave"]{background:var(--signal)}
 button{font:600 16px var(--body);cursor:pointer;border:2px solid var(--ink);border-radius:12px;padding:10px 16px;background:var(--ink);color:var(--paper)}
 button.quiet{background:transparent;color:var(--ink)}
 button:disabled{opacity:.4;cursor:not-allowed}
-input{font:400 16px var(--body);padding:10px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);color:var(--ink);min-width:0}
+input,select{font:400 16px var(--body);padding:10px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);color:var(--ink);min-width:0}
 label{display:block;margin:10px 0 4px;font-weight:600}
 .wrap{max-width:430px;margin:0 auto;padding:20px 16px 80px}
 body[data-view="staff"] .wrap{max-width:900px}
@@ -89,11 +89,23 @@ tr.pri td:first-child{border-left:5px solid var(--stamp)}
     <div id="joinBox" class="panel">
       <h1 style="font:800 26px/1.15 var(--display);margin:0 0 6px">Wait at home, not in the waiting room</h1>
       <p class="muted">Join the queue and we will tell you when to leave.</p>
-      <label for="name">Your name</label>
-      <input id="name" value="Asha">
       <label for="travel">Minutes to reach the clinic</label>
       <input id="travel" type="number" value="15" min="0" max="120">
       <label style="font-weight:400"><input id="priority" type="checkbox"> I am elderly, pregnant or disabled</label>
+      <label for="channel">Get my alerts by</label>
+      <select id="channel" onchange="toggleAlerts()">
+        <option value="sms" selected>SMS</option>
+        <option value="whatsapp">WhatsApp</option>
+        <option value="">No alerts (I will keep this page open)</option>
+      </select>
+      <div id="alertFields">
+        <label for="phone">Mobile number</label>
+        <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210">
+        <label for="alang">Alert language</label>
+        <select id="alang"><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="ta">தமிழ்</option></select>
+        <label style="font-weight:400"><input id="consent" type="checkbox"> Send me alerts. Delete my number when I am served or cancel.</label>
+      </div>
+      <p class="muted" style="margin-top:10px">No name or account needed. The number is kept in memory only while you wait.</p>
       <p><button onclick="joinQueue()">Join queue</button></p>
     </div>
 
@@ -106,6 +118,7 @@ tr.pri td:first-child{border-left:5px solid var(--stamp)}
       <p class="leaveby">Leave by <b id="leaveby">--</b></p>
       <div class="lane" id="lane" aria-hidden="true"></div>
       <p class="ahead"><span id="ahead">0</span> people ahead of you</p>
+      <p class="muted" id="alertTo" style="margin-top:8px"></p>
     </section>
 
     <div class="panel">
@@ -140,9 +153,12 @@ tr.pri td:first-child{border-left:5px solid var(--stamp)}
         <button class="quiet" onclick="setVenue({notice:$('vnotice').value})">Post notice</button>
       </div>
       <table>
-        <thead><tr><th>Token</th><th>Name</th><th>Ahead</th><th>Est. wait</th><th></th></tr></thead>
+        <thead><tr><th>Token</th><th>Type</th><th>Ahead</th><th>Est. wait</th><th></th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
+      <h2 style="font:700 18px var(--display);margin:20px 0 6px">Messages sent</h2>
+      <p class="muted">What the system sent to patients. Phone numbers are hidden.</p>
+      <div id="outbox">Nothing sent yet.</div>
     </div>
   </section>
 </div>
@@ -188,7 +204,8 @@ async function sendMsg(text) {
   $('msg').value = '';
   addMsg(message, 'me');
   const r = await api('/api/chat', {message, token, awaiting, lang,
-    name:$('name').value, travel:$('travel').value, priority:$('priority').checked});
+    travel:$('travel').value, priority:$('priority').checked,
+    channel:$('channel').value, phone:$('phone').value, consent:$('consent').checked, alert_lang:$('alang').value});
   if (!r) return;
   awaiting = r.awaiting || ''; lang = r.lang;
   if (r.token) { token = r.token; try { localStorage.setItem('qs_token', token); } catch (e) {} }
@@ -233,6 +250,7 @@ async function refresh() {
 
   $('joinBox').hidden = true; $('ticket').hidden = false;
   $('tk').textContent = s.token;
+  $('alertTo').textContent = s.alert_to ? 'Alerts will be sent to ' + s.alert_to : 'No SMS or WhatsApp alerts. Keep this page open.';
   $('ticketNotice').hidden = !s.notice; $('ticketNotice').textContent = s.notice || '';
   $('vstat').textContent = s.venue_status && s.venue_status !== 'Open' ? '(' + s.venue_status + ')' : '';
   $('wait').textContent = s.wait;
@@ -255,7 +273,7 @@ async function refresh() {
 // ---------- STEP 10: the staff screen ----------
 function rowHtml(t) {
   return `<tr class="${t.priority ? 'pri' : ''}"><td>${esc(t.token)}</td>
-    <td>${esc(t.name)}${t.priority ? ' <span class="badge">priority</span>' : ''}</td>
+    <td>${t.priority ? '<span class="badge">priority</span>' : 'regular'}</td>
     <td>${t.ahead}</td><td>${t.wait} min</td>
     <td><button class="quiet" onclick="noShow('${esc(t.token)}')">No-show</button></td></tr>`;
 }
@@ -266,8 +284,10 @@ async function loadState() {
   $('model').textContent = 'Prediction: ' + s.model;
   if (document.activeElement !== $('vstatus')) $('vstatus').value = s.venue.status;
   const w = s.waiting;
-  $('nextBtn').textContent = w.length ? 'Call next: ' + w[0].token + ' ' + w[0].name : 'Queue is empty';
+  $('nextBtn').textContent = w.length ? 'Call next: ' + w[0].token : 'Queue is empty';
   $('nextBtn').disabled = !w.length;
+  const o = await api('/api/outbox');
+  if (o) $('outbox').innerHTML = o.length ? o.slice().reverse().map(m => `<p style="margin:6px 0"><b>${esc(m.channel)}</b> to ${esc(m.to)}: ${esc(m.status)}<br>${esc(m.text)}</p>`).join('') : 'Nothing sent yet.';
   $('rows').innerHTML = w.length ? w.map(rowHtml).join('')
     : '<tr><td colspan="5">Nobody is waiting. Add a walk-in to start.</td></tr>';
 }
@@ -278,6 +298,8 @@ async function setVenue(b) { await api('/api/venue', b); loadState(); }
 async function seed() { await api('/api/seed', {}); loadState(); }
 
 // ---------- STEP 11: start everything ----------
+function toggleAlerts() { $('alertFields').hidden = !$('channel').value; }
+toggleAlerts();
 addMsg('Hello! Join the queue above, then ask me anything in Hindi, Tamil, English or Hinglish.', 'bot');
 refresh();
 setInterval(() => { refresh(); if (document.body.dataset.view === 'staff') loadState(); }, 3000);
