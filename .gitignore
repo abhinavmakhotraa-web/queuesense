@@ -5,3 +5,4 @@ __pycache__/
 *.db
 ml/model.joblib
 ml/model_venue.joblib
+venues.json
