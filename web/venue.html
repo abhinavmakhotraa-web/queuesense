@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QueueSense - Venue portal</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#1b2430}
+main{max-width:720px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 1px 3px #0002}
+h1{font-size:22px}h2{font-size:18px;margin:0 0 8px}
+label{display:block;margin:10px 0 4px;font-size:14px}
+input,select,button{box-sizing:border-box;padding:10px;font-size:16px;border-radius:8px;border:1px solid #b8c0cc;width:100%}
+button{background:#0b6bcb;color:#fff;border:0;margin-top:10px;cursor:pointer}
+button.sm{width:auto;padding:4px 10px;margin:0;font-size:13px;background:#c0392b}
+button.alt{background:#fff;color:#0b6bcb;border:1px solid #0b6bcb}
+.row{display:flex;gap:10px}.row>*{flex:1}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;border-bottom:1px solid #e3e7ec;text-align:left}
+.msg{padding:10px;border-radius:8px;background:#fff3cd;margin-top:10px;font-size:14px}
+.muted{color:#5b6675;font-size:13px}#poster{display:none;text-align:center}
+@media print{main>*:not(#poster){display:none!important}#poster{display:block!important;margin:40px auto}#qr{display:flex;justify-content:center}}
+</style></head><body><main>
+<h1>QueueSense - Venue portal</h1>
+<div id="auth" class="card">
+ <div class="row"><button id="t1">Log in</button><button id="t2" class="alt">Register venue</button></div>
+ <div id="f1"><label>Venue id</label><input id="ls" placeholder="e.g. sharma-clinic"><label>Password</label><input id="lp" type="password"><button id="lb">Log in</button></div>
+ <div id="f2" hidden><label>Venue name</label><input id="sn"><label>Type</label>
+  <select id="st"><option>clinic</option><option>hospital</option><option>lab</option><option>aadhaar centre</option><option>government office</option></select>
+  <div class="row"><div><label>Counters</label><input id="sc" type="number" value="1" min="1"></div><div><label>Minutes per person</label><input id="sm" type="number" value="8" min="1"></div></div>
+  <label>Password (8+ characters)</label><input id="sp" type="password"><button id="sb">Create venue</button></div>
+ <div id="aerr"></div>
+</div>
+<div id="dash" hidden>
+ <div class="card"><h2 id="vn"></h2><div id="vl" class="muted"></div>
+  <div class="row"><button id="pr" class="alt">Print QR poster</button><button id="lo" class="alt">Log out</button></div></div>
+ <div class="card"><div class="row"><button id="nx">Call next</button><button id="wk" class="alt">Add walk-in</button></div><div id="cur" class="muted"></div></div>
+ <div class="card"><h2>Settings</h2><div class="row">
+  <div><label>Status</label><select id="ss"><option>open</option><option>paused</option><option>closed</option></select></div>
+  <div><label>Counters</label><input id="sc2" type="number" min="1"></div>
+  <div><label>Min / person</label><input id="sm2" type="number" min="1"></div></div>
+  <label>Notice for citizens</label><input id="nt" maxlength="140" placeholder="e.g. Doctor 20 min late"><button id="sv">Save</button></div>
+ <div class="card"><h2>Queue</h2><table id="qt"></table></div>
+ <div class="card"><h2>Messages sent</h2><table id="ob"></table><div class="muted">Phone numbers are never shown or stored.</div></div>
+</div>
+<div id="poster"><h1 id="pn"></h1><p>Scan to join the queue. No app needed.</p><div id="qr"></div></div>
+<script>
+const $=id=>document.getElementById(id);let TOK=sessionStorage.getItem("qs_tok"),poll,built=false;
+const mk=(t,x)=>{const e=document.createElement(t);e.textContent=x;return e};
+async function api(path,body){const h={"Content-Type":"application/json"};if(TOK)h.Authorization="Bearer "+TOK;
+ const r=await fetch(path,body!==undefined?{method:"POST",headers:h,body:JSON.stringify(body)}:{headers:h});return{ok:r.ok,s:r.status,d:await r.json()}}
+const tab=n=>{$("f1").hidden=n!==1;$("f2").hidden=n!==2};$("t1").onclick=()=>tab(1);$("t2").onclick=()=>tab(2);
+async function authDone(r){if(!r.ok){$("aerr").replaceChildren(Object.assign(mk("div",r.d.error),{className:"msg"}));return}
+ TOK=r.d.token;sessionStorage.setItem("qs_tok",TOK);start()}
+$("lb").onclick=async()=>authDone(await api("/api/login",{slug:$("ls").value,password:$("lp").value}));
+$("sb").onclick=async()=>authDone(await api("/api/signup",{name:$("sn").value,type:$("st").value,counters:$("sc").value,minutes:$("sm").value,password:$("sp").value}));
+$("lo").onclick=async()=>{await api("/api/logout",{});sessionStorage.clear();location.reload()};
+$("nx").onclick=async()=>{await api("/api/me/next",{});load()};
+$("wk").onclick=async()=>{await api("/api/me/walkin",{});load()};
+$("sv").onclick=async()=>{await api("/api/me/settings",{status:$("ss").value,counters:$("sc2").value,minutes:$("sm2").value,notice:$("nt").value});load()};
+$("pr").onclick=()=>window.print();
+async function load(){
+ const r=await api("/api/me");if(!r.ok){sessionStorage.clear();location.reload();return}
+ const d=r.d,link=location.origin+"/?v="+d.slug;
+ $("vn").textContent=d.name;$("vl").textContent=`Citizen link: ${link} · Venue id: ${d.slug}`;$("pn").textContent=d.name;
+ if(!built){built=true;$("ss").value=d.status;$("sc2").value=d.counters;$("sm2").value=d.minutes;$("nt").value=d.notice;
+  if(window.QRCode)new QRCode($("qr"),{text:link,width:240,height:240})}
+ const srv=d.tickets.filter(t=>t.state==="serving").map(t=>"#"+t.n);
+ $("cur").textContent=`Now serving: ${srv.join(", ")||"-"} · Waiting: ${d.waiting} · Estimated wait: ${d.wait_min} min`;
+ const qt=$("qt");qt.replaceChildren();
+ d.tickets.filter(t=>t.state==="waiting"||t.state==="serving").forEach(t=>{const tr=qt.insertRow();
+  [("#"+t.n),t.state,t.walkin?"walk-in":"online",t.alerts?"alerts on":"-"].forEach(x=>tr.insertCell().textContent=x);
+  const b=mk("button","No-show");b.className="sm";b.onclick=async()=>{await api("/api/me/skip",{n:t.n});load()};tr.insertCell().appendChild(b)});
+ const ob=$("ob");ob.replaceChildren();d.outbox.forEach(o=>{const tr=ob.insertRow();
+  [o.time,"#"+o.token,o.kind,o.channel,o.status].forEach(x=>tr.insertCell().textContent=x)});
+}
+function start(){$("auth").hidden=true;$("dash").hidden=false;built=false;load();poll=setInterval(load,3000)}
+if(TOK)start();
+</script></main></body></html>
