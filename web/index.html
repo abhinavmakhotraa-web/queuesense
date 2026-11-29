@@ -1,308 +1,78 @@
 <!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>QueueSense</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=Noto+Sans:wght@400;600&family=Noto+Sans+Devanagari:wght@400;600&family=Noto+Sans+Tamil:wght@400;600&display=swap" rel="stylesheet">
 <style>
-/* ---------- STEP 3: colours, fonts, basics ---------- */
-:root{
-  --ground:#E6EFEE; --paper:#FBFDFC; --ink:#0E3B43;
-  --signal:#F2A900; --stamp:#D9482B;
-  --display:'Bricolage Grotesque',system-ui,sans-serif;
-  --body:'Noto Sans','Noto Sans Devanagari','Noto Sans Tamil',system-ui,sans-serif;
-}
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-body{margin:0;background:var(--ground);color:var(--ink);font:400 16px/1.5 var(--body);transition:background .5s}
-body[data-state="leave"]{background:var(--signal)}
-:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
-button{font:600 16px var(--body);cursor:pointer;border:2px solid var(--ink);border-radius:12px;padding:10px 16px;background:var(--ink);color:var(--paper)}
-button.quiet{background:transparent;color:var(--ink)}
-button:disabled{opacity:.4;cursor:not-allowed}
-input,select{font:400 16px var(--body);padding:10px 12px;border:2px solid var(--ink);border-radius:10px;background:var(--paper);color:var(--ink);min-width:0}
-label{display:block;margin:10px 0 4px;font-weight:600}
-.wrap{max-width:430px;margin:0 auto;padding:20px 16px 80px}
-body[data-view="staff"] .wrap{max-width:900px}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
-.brand{font:800 22px var(--display);letter-spacing:-.01em}
-.tabs{display:flex;gap:6px}.tabs button{padding:6px 12px;font-size:14px}
-body[data-view="citizen"] #staff{display:none}
-body[data-view="staff"] #citizen{display:none}
-.panel{background:var(--paper);border-radius:16px;padding:18px;margin:14px 0}
-.offline{background:var(--stamp);color:#fff;padding:10px 14px;border-radius:10px}
-.muted{opacity:.7;margin:0 0 10px}
-@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-/* ---------- STEP 5: the ticket ---------- */
-.ticket{background:var(--paper);border-radius:22px;padding:28px 24px;margin:14px 0;
-  -webkit-mask:radial-gradient(circle 12px at 0 58%,#0000 98%,#000) left/51% 100% no-repeat,
-               radial-gradient(circle 12px at 100% 58%,#0000 98%,#000) right/51% 100% no-repeat;
-          mask:radial-gradient(circle 12px at 0 58%,#0000 98%,#000) left/51% 100% no-repeat,
-               radial-gradient(circle 12px at 100% 58%,#0000 98%,#000) right/51% 100% no-repeat}
-.venue{margin:0;font-weight:600}
-.token{font:800 68px/1 var(--display);letter-spacing:-.02em;margin:6px 0}
-.headline{margin:0;font-weight:600}
-.mins{font:700 38px/1.1 var(--display);margin:2px 0 6px}
-.leaveby{margin:0 0 6px}
-.lane{display:flex;gap:6px;flex-wrap:wrap;margin:18px 0 8px;min-height:22px;align-items:center}
-.lane i{width:14px;height:14px;border-radius:50%;background:var(--ink);opacity:.25;transition:transform .4s,opacity .4s}
-.lane i.leaving{transform:translateY(-14px);opacity:0}
-.lane i.me{opacity:1;width:20px;height:20px;box-shadow:0 0 0 4px var(--ground)}
-.ahead{margin:0}
-.notice{background:var(--signal);padding:8px 12px;border-radius:10px;font-weight:600;margin:0 0 10px}
-.vrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
-.vrow input{flex:1;min-width:160px}
-/* ---------- STEP 6: chat ---------- */
-.log{height:260px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px}
-.msg{max-width:88%;padding:9px 12px;border-radius:14px;white-space:pre-wrap}
-.msg.me{align-self:flex-end;background:var(--ink);color:var(--paper)}
-.msg.bot{align-self:flex-start;background:var(--ground)}
-.msg details{margin-top:6px;font-size:13px}
-.msg pre{margin:4px 0 0;white-space:pre-wrap;font:12px/1.4 ui-monospace,Consolas,monospace}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-.chips button{padding:6px 12px;font-size:14px;border-radius:20px}
-.send{display:flex;gap:8px}.send input{flex:1}
-/* ---------- STEP 7: staff ---------- */
-.next{width:100%;font:800 24px var(--display);padding:22px;border-radius:16px}
-.actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-table{width:100%;border-collapse:collapse}
-th,td{text-align:left;padding:10px 8px;border-bottom:1px solid #0E3B4333}
-tr.pri td:first-child{border-left:5px solid var(--stamp)}
-.badge{background:var(--stamp);color:#fff;border-radius:6px;padding:1px 7px;font-size:12px}
-</style>
-</head>
-<body data-view="citizen" data-state="waiting">
-<div class="wrap">
-  <div class="top">
-    <span class="brand">QueueSense</span>
-    <nav class="tabs" aria-label="Switch view">
-      <button class="quiet" onclick="setView('citizen')">Citizen</button>
-      <button class="quiet" onclick="setView('staff')">Staff</button>
-    </nav>
-  </div>
-  <p id="offline" class="offline" role="alert" hidden>Can't reach the clinic server. Check that python server.py is running. Retrying&hellip;</p>
-
-  <!-- STEP 4: citizen screen -->
-  <section id="citizen">
-    <div id="joinBox" class="panel">
-      <h1 style="font:800 26px/1.15 var(--display);margin:0 0 6px">Wait at home, not in the waiting room</h1>
-      <p class="muted">Join the queue and we will tell you when to leave.</p>
-      <label for="travel">Minutes to reach the clinic</label>
-      <input id="travel" type="number" value="15" min="0" max="120">
-      <label style="font-weight:400"><input id="priority" type="checkbox"> I am elderly, pregnant or disabled</label>
-      <label for="channel">Get my alerts by</label>
-      <select id="channel" onchange="toggleAlerts()">
-        <option value="sms" selected>SMS</option>
-        <option value="whatsapp">WhatsApp</option>
-        <option value="">No alerts (I will keep this page open)</option>
-      </select>
-      <div id="alertFields">
-        <label for="phone">Mobile number</label>
-        <input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="98765 43210">
-        <label for="alang">Alert language</label>
-        <select id="alang"><option value="en">English</option><option value="hi">हिन्दी</option><option value="hinglish">Hinglish</option><option value="ta">தமிழ்</option></select>
-        <label style="font-weight:400"><input id="consent" type="checkbox"> Send me alerts. Delete my number when I am served or cancel.</label>
-      </div>
-      <p class="muted" style="margin-top:10px">No name or account needed. The number is kept in memory only while you wait.</p>
-      <p><button onclick="joinQueue()">Join queue</button></p>
-    </div>
-
-    <section id="ticket" class="ticket" hidden aria-live="polite">
-      <p class="venue">Sharma Clinic <span id="vstat"></span></p>
-      <p class="notice" id="ticketNotice" hidden></p>
-      <p class="token" id="tk">A000</p>
-      <p class="headline" id="headline">Your wait</p>
-      <p class="mins"><span id="wait">0</span> min</p>
-      <p class="leaveby">Leave by <b id="leaveby">--</b></p>
-      <div class="lane" id="lane" aria-hidden="true"></div>
-      <p class="ahead"><span id="ahead">0</span> people ahead of you</p>
-      <p class="muted" id="alertTo" style="margin-top:8px"></p>
-    </section>
-
-    <div class="panel">
-      <div id="log" class="log" aria-live="polite"></div>
-      <div class="chips">
-        <button class="quiet" onclick="sendMsg('mera number kab aayega?')">mera number kab aayega?</button>
-        <button class="quiet" onclick="sendMsg('மேரா நம்பர் எப்போது')">எப்போது என் முறை?</button>
-        <button class="quiet" onclick="sendMsg('मेरा नंबर कब आएगा')">मेरा नंबर कब आएगा</button>
-        <button class="quiet" onclick="sendMsg('cancel')">Cancel</button>
-      </div>
-      <div class="send">
-        <input id="msg" aria-label="Message" placeholder="Hindi, Tamil, English or Hinglish">
-        <button onclick="sendMsg()">Send</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- STEP 7: staff screen -->
-  <section id="staff">
-    <div class="panel">
-      <p class="muted" id="model"></p>
-      <button class="next" id="nextBtn" onclick="callNext()">Queue is empty</button>
-      <div class="actions">
-        <button class="quiet" onclick="addWalkin(false)">Add walk-in</button>
-        <button class="quiet" onclick="addWalkin(true)">Add priority walk-in</button>
-        <button class="quiet" onclick="seed()">Add 6 people</button>
-      </div>
-      <div class="vrow">
-        <label for="vstatus" style="margin:0">Clinic status</label>
-        <select id="vstatus" onchange="setVenue({status:this.value})"><option>Open</option><option>Paused</option><option>Closed</option></select>
-        <input id="vnotice" aria-label="Notice for patients" placeholder="Notice, e.g. Doctor is 15 minutes late">
-        <button class="quiet" onclick="setVenue({notice:$('vnotice').value})">Post notice</button>
-      </div>
-      <table>
-        <thead><tr><th>Token</th><th>Type</th><th>Ahead</th><th>Est. wait</th><th></th></tr></thead>
-        <tbody id="rows"></tbody>
-      </table>
-      <h2 style="font:700 18px var(--display);margin:20px 0 6px">Messages sent</h2>
-      <p class="muted">What the system sent to patients. Phone numbers are hidden.</p>
-      <div id="outbox">Nothing sent yet.</div>
-    </div>
-  </section>
-</div>
+body{font-family:system-ui,sans-serif;margin:0;background:#f4f6f8;color:#1b2430}
+main{max-width:480px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:12px;padding:16px;margin:12px 0;box-shadow:0 1px 3px #0002}
+h1{font-size:22px;margin:8px 0}h2{font-size:18px;margin:0 0 8px}
+label{display:block;margin:10px 0 4px;font-size:14px}
+input,select,button{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border-radius:8px;border:1px solid #b8c0cc}
+button{background:#0b6bcb;color:#fff;border:0;margin-top:12px;cursor:pointer}
+button.alt{background:#fff;color:#c0392b;border:1px solid #c0392b}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px}.chk input{width:auto;margin-top:3px}
+.big{font-size:48px;font-weight:700;text-align:center;margin:4px 0}
+.msg{padding:10px;border-radius:8px;background:#fff3cd;margin-top:10px;font-size:14px}
+.go{background:#d4edda;color:#155724;font-size:18px;text-align:center}
+small,.muted{color:#5b6675;font-size:13px}a{color:#0b6bcb}
+</style></head><body><main>
+<h1>QueueSense</h1>
+<div id="list"></div>
+<div id="venue" hidden></div>
+<p class="muted">Clinic, lab or office staff? <a href="/venue">Sign in or register your venue</a></p>
 <script>
-// ---------- STEP 8: talking to the server ----------
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let token = '', awaiting = '', lang = 'en', prevAhead = null, notified = false;
-try { token = localStorage.getItem('qs_token') || ''; } catch (e) {}
+const $=id=>document.getElementById(id), V=new URLSearchParams(location.search).get("v");
+const mk=(t,txt,c)=>{const e=document.createElement(t);if(txt!==undefined)e.textContent=txt;if(c)e.className=c;return e};
+async function api(path,body){const r=await fetch(path,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{});return{ok:r.ok,d:await r.json()}}
 
-async function api(path, body) {
-  try {
-    const res = await fetch(path, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : undefined);
-    $('offline').hidden = true;
-    if (res.status === 404) return {error:'notfound'};
-    return await res.json();
-  } catch (e) {
-    $('offline').hidden = false;
-    return null;
+async function home(){
+  const {d}=await api("/api/venues"), box=$("list");
+  box.appendChild(mk("p","Choose a place to join its queue from your phone. No app, no account.","muted"));
+  d.forEach(v=>{const c=mk("div",null,"card"),a=mk("a",v.name);a.href="/?v="+v.slug;a.style.fontWeight="600";
+    c.append(a,mk("div",`${v.type} · ${v.status} · ${v.waiting} waiting · about ${v.wait_min} min`,"muted"));box.appendChild(c)});
+}
+
+async function venuePage(){
+  const {ok,d}=await api("/api/venue?v="+encodeURIComponent(V)), box=$("venue");box.hidden=false;
+  if(!ok){box.appendChild(mk("div","Venue not found. Check the link or QR code.","msg"));return}
+  const saved=JSON.parse(localStorage.getItem("qs_"+V)||"null");
+  if(saved){return ticket(saved)}
+  const c=mk("div",null,"card");
+  c.append(mk("h2",d.name),mk("div",`${d.type} · ${d.status} · ${d.waiting} waiting · about ${d.wait_min} min`,"muted"));
+  if(d.notice)c.appendChild(mk("div","Notice: "+d.notice,"msg"));
+  if(d.status!=="open"){c.appendChild(mk("div","This queue is "+d.status+" right now.","msg"));box.appendChild(c);return}
+  c.insertAdjacentHTML("beforeend",`
+   <label>Mobile number (optional, for alerts)</label><input id="ph" inputmode="tel" placeholder="98765 43210">
+   <label>Alerts through</label><select id="ch"><option value="whatsapp">WhatsApp</option><option value="sms">SMS</option></select>
+   <label>Language</label><select id="lg"><option value="en">English</option><option value="hi">हिन्दी</option><option value="ta">தமிழ்</option></select>
+   <label class="chk"><input type="checkbox" id="cs"><span>I agree to get queue alerts on this number. It is kept only while I wait and deleted when I am served or cancel.</span></label>
+   <button id="jb">Join queue</button><div id="er"></div>`);
+  box.appendChild(c);
+  $("jb").onclick=async()=>{
+    const r=await api("/api/join",{v:V,phone:$("ph").value,channel:$("ch").value,lang:$("lg").value,consent:$("cs").checked});
+    if(!r.ok){$("er").replaceChildren(mk("div",r.d.error,"msg"));return}
+    const s={n:r.d.n,key:r.d.key};localStorage.setItem("qs_"+V,JSON.stringify(s));box.replaceChildren();ticket(s)}
+}
+
+function ticket(s){
+  const box=$("venue");box.hidden=false;box.replaceChildren();
+  const c=mk("div",null,"card"),name=mk("h2"),num=mk("div",null,"big"),info=mk("div"),alert=mk("div"),btn=mk("button","Leave the queue","alt");
+  c.append(name,num,info,alert,btn);box.appendChild(c);
+  btn.onclick=async()=>{await api("/api/cancel",{v:V,n:s.n,key:s.key});localStorage.removeItem("qs_"+V);location.reload()};
+  async function tick(){
+    const {ok,d}=await api(`/api/ticket?v=${encodeURIComponent(V)}&n=${s.n}&key=${encodeURIComponent(s.key)}`);
+    if(!ok){localStorage.removeItem("qs_"+V);location.reload();return}
+    name.textContent=d.venue;num.textContent="#"+s.n;alert.className="";alert.textContent="";
+    if(d.state==="waiting"){
+      info.textContent=`${d.ahead} people ahead · about ${d.wait_min} min · now serving ${d.serving?"#"+d.serving:"-"}`;
+      if(d.ahead<=1){alert.className="msg go";alert.textContent="Leave now - your turn is almost here"}
+    }else{
+      btn.hidden=true;clearInterval(t);
+      info.textContent={serving:"It is your turn - please go to the counter.",done:"Done. Thank you!",cancelled:"You left the queue.","no-show":"You were skipped as a no-show.",expired:"This ticket expired."}[d.state]||d.state;
+      if(d.state!=="serving")setTimeout(()=>localStorage.removeItem("qs_"+V),60000);
+    }
   }
+  const t=setInterval(tick,3000);tick();
 }
-
-function setView(v) { document.body.dataset.view = v; if (v === 'staff') loadState(); }
-
-// ---------- chat ----------
-function addMsg(text, who, steps) {
-  const d = document.createElement('div');
-  d.className = 'msg ' + who;
-  d.textContent = text;
-  if (steps && steps.length) {
-    const det = document.createElement('details');
-    const sm = document.createElement('summary'); sm.textContent = 'How I got this';
-    const pre = document.createElement('pre'); pre.textContent = steps.join('\n');
-    det.append(sm, pre); d.append(det);
-  }
-  $('log').append(d);
-  $('log').scrollTop = $('log').scrollHeight;
-}
-
-async function sendMsg(text) {
-  const message = (text ?? $('msg').value).trim();
-  if (!message) return;
-  $('msg').value = '';
-  addMsg(message, 'me');
-  const r = await api('/api/chat', {message, token, awaiting, lang,
-    travel:$('travel').value, priority:$('priority').checked,
-    channel:$('channel').value, phone:$('phone').value, consent:$('consent').checked, alert_lang:$('alang').value});
-  if (!r) return;
-  awaiting = r.awaiting || ''; lang = r.lang;
-  if (r.token) { token = r.token; try { localStorage.setItem('qs_token', token); } catch (e) {} }
-  addMsg(r.reply, 'bot', r.steps);
-  refresh();
-}
-const joinQueue = () => sendMsg('join queue');
-$('msg').addEventListener('keydown', e => { if (e.key === 'Enter') sendMsg(); });
-// ---------- STEP 9: the ticket, the lane and "Leave now" ----------
-function drawLane(n) { $('lane').innerHTML = '<i></i>'.repeat(n) + '<i class="me"></i>'; }
-
-function renderLane(ahead) {
-  if (prevAhead !== null && ahead < prevAhead) {
-    const first = $('lane').querySelector('i:not(.me)');
-    if (first) { first.classList.add('leaving'); setTimeout(() => drawLane(ahead), 400); }
-    else drawLane(ahead);
-  } else drawLane(ahead);
-  prevAhead = ahead;
-}
-
-function resetTicket(msg) {
-  if (msg) addMsg(msg, 'bot');
-  token = ''; prevAhead = null; notified = false;
-  try { localStorage.removeItem('qs_token'); } catch (e) {}
-  $('ticket').hidden = true; $('joinBox').hidden = false;
-  document.body.dataset.state = 'waiting';
-}
-
-const LEAVE = {
-  en:'Leave now! About {w} minutes left and you need {t} minutes to travel.',
-  hinglish:'Abhi nikliye! Lagbhag {w} minute bache hain, aapko {t} minute lagenge.',
-  hi:'अभी निकलिए! लगभग {w} मिनट बचे हैं, आपको {t} मिनट लगेंगे।',
-  ta:'இப்போதே புறப்படுங்கள்! சுமார் {w} நிமிடம் உள்ளது, பயணம் {t} நிமிடம்.'
-};
-
-async function refresh() {
-  if (!token) return;
-  const s = await api('/api/mystatus?token=' + encodeURIComponent(token));
-  if (!s) return;
-  if (s.error) return resetTicket('Your token is no longer in the queue. Join again to get a new one.');
-  if (s.status !== 'waiting') return resetTicket('Your token ' + s.token + ' is now ' + s.status + '.');
-
-  $('joinBox').hidden = true; $('ticket').hidden = false;
-  $('tk').textContent = s.token;
-  $('alertTo').textContent = s.alert_to ? 'Alerts will be sent to ' + s.alert_to : 'No SMS or WhatsApp alerts. Keep this page open.';
-  $('ticketNotice').hidden = !s.notice; $('ticketNotice').textContent = s.notice || '';
-  $('vstat').textContent = s.venue_status && s.venue_status !== 'Open' ? '(' + s.venue_status + ')' : '';
-  $('wait').textContent = s.wait;
-  $('ahead').textContent = s.ahead;
-  const leaveAt = new Date(Date.now() + Math.max(0, s.wait - s.travel) * 60000);
-  $('leaveby').textContent = leaveAt.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
-  renderLane(s.ahead);
-
-  const leave = !!s.leave_now;
-  document.body.dataset.state = leave ? 'leave' : 'waiting';
-  $('headline').textContent = leave ? 'Leave now' : 'Your wait';
-  if (leave && !notified) {
-    notified = true;
-    addMsg('🔔 ' + (LEAVE[lang] || LEAVE.en).replace('{w}', s.wait).replace('{t}', s.travel), 'bot',
-           ['Alert loop: predicted wait <= travel time + 5 minutes']);
-    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-  }
-  if (!leave) notified = false;
-}
-// ---------- STEP 10: the staff screen ----------
-function rowHtml(t) {
-  return `<tr class="${t.priority ? 'pri' : ''}"><td>${esc(t.token)}</td>
-    <td>${t.priority ? '<span class="badge">priority</span>' : 'regular'}</td>
-    <td>${t.ahead}</td><td>${t.wait} min</td>
-    <td><button class="quiet" onclick="noShow('${esc(t.token)}')">No-show</button></td></tr>`;
-}
-
-async function loadState() {
-  const s = await api('/api/state');
-  if (!s) return;
-  $('model').textContent = 'Prediction: ' + s.model;
-  if (document.activeElement !== $('vstatus')) $('vstatus').value = s.venue.status;
-  const w = s.waiting;
-  $('nextBtn').textContent = w.length ? 'Call next: ' + w[0].token : 'Queue is empty';
-  $('nextBtn').disabled = !w.length;
-  const o = await api('/api/outbox');
-  if (o) $('outbox').innerHTML = o.length ? o.slice().reverse().map(m => `<p style="margin:6px 0"><b>${esc(m.channel)}</b> to ${esc(m.to)}: ${esc(m.status)}<br>${esc(m.text)}</p>`).join('') : 'Nothing sent yet.';
-  $('rows').innerHTML = w.length ? w.map(rowHtml).join('')
-    : '<tr><td colspan="5">Nobody is waiting. Add a walk-in to start.</td></tr>';
-}
-async function callNext() { await api('/api/next', {}); loadState(); }
-async function addWalkin(p) { await api('/api/walkin', {priority:p, name:p ? 'Priority walk-in' : 'Walk-in'}); loadState(); }
-async function noShow(t) { await api('/api/noshow', {token:t}); loadState(); }
-async function setVenue(b) { await api('/api/venue', b); loadState(); }
-async function seed() { await api('/api/seed', {}); loadState(); }
-
-// ---------- STEP 11: start everything ----------
-function toggleAlerts() { $('alertFields').hidden = !$('channel').value; }
-toggleAlerts();
-addMsg('Hello! Join the queue above, then ask me anything in Hindi, Tamil, English or Hinglish.', 'bot');
-refresh();
-setInterval(() => { refresh(); if (document.body.dataset.view === 'staff') loadState(); }, 3000);
-</script>
-</body>
-</html>
+V?venuePage():home();
+</script></main></body></html>
